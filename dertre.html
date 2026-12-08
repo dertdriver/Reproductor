@@ -20,20 +20,58 @@
         #fileList {
             list-style: none;
             padding: 0;
-            margin-top: 20px;
-            max-width: 400px;
             margin: 20px auto;
+            width: min(95%, 1000px);
             text-align: left;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
         }
         #fileList li {
-            padding: 5px;
+            padding: 9px 10px;
             border: 1px solid #ddd;
-            margin-bottom: 5px;
+            border-radius: 8px;
+            margin: 0;
             cursor: pointer;
+            overflow-wrap: anywhere;
+            transition: background-color .2s, border-color .2s;
         }
         #fileList li.active {
-            background-color: #f0f0f0;
+            background-color: #e4f5e9;
+            border-color: #27ae60;
             font-weight: bold;
+        }
+        @media (max-width: 600px) {
+            #fileList { grid-template-columns: 1fr; }
+        }
+
+        /* Visualizador de audio: barras que reaccionan a la música */
+        #musicVisualizer {
+            width: min(90%, 650px);
+            height: 105px;
+            margin: 16px auto;
+            padding: 10px;
+            box-sizing: border-box;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            gap: 5px;
+            background: #101820;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        #musicVisualizer .bar {
+            flex: 1;
+            max-width: 18px;
+            height: 4%;
+            border-radius: 5px 5px 0 0;
+            background: linear-gradient(to top, #00c6ff, #7dffb3);
+            transition: height 70ms linear;
+            box-shadow: 0 0 8px rgba(0, 198, 255, .35);
+        }
+        #musicVisualizer.paused .bar {
+            height: 4% !important;
+            opacity: .45;
         }
     </style>
 </head>
@@ -45,6 +83,7 @@
             Your browser does not support the audio element.
         </audio>
     </div>
+    <div id="musicVisualizer" class="paused" aria-label="Visualizador musical"></div>
     <ul id="fileList"></ul>
     <div>
         <button id="prevBtn" disabled>Anterior</button>
@@ -57,6 +96,67 @@
         const fileList = document.getElementById('fileList');
         const prevBtn = document.getElementById('prevBtn');
         const nextBtn = document.getElementById('nextBtn');
+        const visualizer = document.getElementById('musicVisualizer');
+
+        // Crear barras del visualizador
+        const BAR_COUNT = 36;
+        for (let i = 0; i < BAR_COUNT; i++) {
+            const bar = document.createElement('div');
+            bar.className = 'bar';
+            visualizer.appendChild(bar);
+        }
+
+        // Preparar Web Audio para que las barras sigan las frecuencias de la música
+        let audioContext;
+        let analyser;
+        let sourceNode;
+        let animationFrame;
+        const bars = visualizer.querySelectorAll('.bar');
+
+        function setupVisualizer() {
+            if (analyser) return;
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            audioContext = new AudioContextClass();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 128;
+            analyser.smoothingTimeConstant = 0.8;
+            sourceNode = audioContext.createMediaElementSource(audioPlayer);
+            sourceNode.connect(analyser);
+            analyser.connect(audioContext.destination);
+        }
+
+        function animateVisualizer() {
+            if (!analyser) return;
+            const frequencyData = new Uint8Array(analyser.frequencyBinCount);
+            analyser.getByteFrequencyData(frequencyData);
+            bars.forEach((bar, index) => {
+                const dataIndex = Math.floor(index * frequencyData.length / bars.length);
+                const level = frequencyData[dataIndex] / 255;
+                bar.style.height = `${Math.max(4, level * 100)}%`;
+            });
+            animationFrame = requestAnimationFrame(animateVisualizer);
+        }
+
+        audioPlayer.addEventListener('play', async () => {
+            try {
+                setupVisualizer();
+                if (audioContext && audioContext.state === 'suspended') await audioContext.resume();
+                visualizer.classList.remove('paused');
+                cancelAnimationFrame(animationFrame);
+                animateVisualizer();
+            } catch (error) {
+                console.warn('No se pudo iniciar el visualizador:', error);
+            }
+        });
+        audioPlayer.addEventListener('pause', () => {
+            visualizer.classList.add('paused');
+            cancelAnimationFrame(animationFrame);
+        });
+        audioPlayer.addEventListener('ended', () => {
+            visualizer.classList.add('paused');
+            cancelAnimationFrame(animationFrame);
+        });
 
         let playlist = [];
         let currentIndex = 0;
